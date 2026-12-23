@@ -1,35 +1,24 @@
-# Pre-Commit Review Checklist — Warp
+# Pre-Commit Review Checklist — db-config
 
-Fast checks before every commit. Skipped only on `git commit --no-verify` (don't).
+Fast checks before every commit.
 
-## EF Core
-- [ ] `AsNoTracking()` on read-only queries
-- [ ] `.Select()` projection over `.Include()` for read paths
-- [ ] No `_context.Set<>()` subqueries inside `.Select()` projections (§5.2)
-- [ ] `CancellationToken` propagated through async EF calls
+## Data and schema
+- [ ] `AsNoTracking()` + `.Select()` on read paths, no `.Include(` (`data-layer.md` §5.2, §5.3)
+- [ ] `CancellationToken` passed through async EF calls
+- [ ] Schema change made in the entity AND both `Sql/InitialCreate.sql` scripts, with a guarded `ALTER` (`project-specific.md` §8.3)
+- [ ] New entry field added to every `ConfigEntryRecord` projection and mapping (§8.3)
 
-## Architecture
-- [ ] No new logic in worker fetch/execute path (`WarpWorkerService`, `WarpDispatcherWorker`) — orchestration goes in `IServerTask` (§6.1, §2.3)
-- [ ] No raw SQL outside `Warp.Provider.PostgreSql` / `Warp.Provider.SqlServer` (§5.1)
-- [ ] No `DateTime.UtcNow` in production code — use injected `TimeProvider` (§5.7)
-- [ ] No `IServiceProvider` injection — inject specific deps or `IServiceScopeFactory` (§2.4)
-- [ ] No `InternalsVisibleTo` to reach Core internals from addons (§2.11)
+## Architecture and security
+- [ ] Mutation and audit row in one `SaveChangesAsync` (AGENTS.md §0.5)
+- [ ] No provider-specific code or raw SQL outside `src/core/providers/` (§5.1)
+- [ ] No `DateTime.UtcNow` in production code; use `TimeProvider` (§5.6)
+- [ ] New value-returning endpoint goes through `WriteOnlyRedaction`
+- [ ] New endpoint without a `{scope}` route value enforces `scopeFilter` itself (`architecture-web.md` §2.8)
+- [ ] Nothing added to the `TryGet` path that does I/O or locks (`performance.md` §6.2)
+- [ ] No hardcoded secrets; no entry values or PII in logs (`security.md` §1.1, §1.2)
 
-## Addons & Composition
-- [ ] If both `AddRetry()` and `AddTimeout()` are registered, retry comes first (§2.12)
-- [ ] If both `AddConcurrency()` and `AddRateLimit()` are registered, concurrency comes first (§2.12)
-- [ ] No PII in `[Mutex]` / `[Semaphore]` / `[RateLimit]` keys — they appear in logs and the dashboard (§1.2)
-
-## Tests
-- [ ] New public method has a test on both Postgres and SQL Server (`[GenerateDatabaseTests]` source generator)
-- [ ] Each unit test calls one public method on one class (§4.8)
-- [ ] No `Task.Delay` in tests except for handlers designed to be cancelled (§4.5)
-- [ ] No raised `[TimedFact]` budget to mask a flake (§4.4)
-- [ ] No spray-N concurrency tests — use `BarrierSignal` with N=2 (§4.7)
-
-## Misc
-- [ ] No hardcoded secrets / connection strings (§1.1)
-- [ ] No PII in log output above `LogTrace` (§1.2)
-- [ ] Build passes with zero warnings (`TreatWarningsAsErrors=true`, §7.3)
-- [ ] Enum values explicitly assigned starting at 1 (§8.11)
-- [ ] Metadata properties addon-prefixed (`RateLimitKey`, not `Key`) (§8.12)
+## Tests and build
+- [ ] New store behavior tested on SQL Server AND PostgreSQL (`testing.md` §4.2)
+- [ ] New test class has a `Category` trait (§4.14)
+- [ ] No raised `[TimedFact]` budget to hide a flake (§4.4)
+- [ ] Build passes with zero warnings on both target frameworks

@@ -1,23 +1,24 @@
 ---
 paths:
-  - "src/**"
-  - "samples/**"
-  - "ui/**"
+  - "src/core/DbConfig.Core/**"
+  - "src/core/DbConfig.EntityFrameworkCore/**"
+  - "src/core/providers/**"
+  - "src/core/DbConfig.Http/**"
 axes:
   decision: structure
   topic: project
   scope: project
 ---
 
-# Project-Specific Patterns
+# Project-Specific Patterns — Data Model and Scoping
+
+§8.4 and §8.5 are in `testing.md`, §8.9 and §8.12 in `encryption.md`, §8.13 in `ui-demo.md`, §8.7 in `samples/PaymentsApi/CLAUDE.md`, §8.10 and §8.11 in `.claude/references/audit-retention.md`.
 
 ## §8.1 — `Scope` + `Environment` Scoping
 
-Every `ConfigEntry` is uniquely identified by the composite key `(Scope, Environment, Key)`.
-With `TenantId` this forms the unique constraint (`Scope, Environment, TenantId, Key`) on the
-entries table. There is no row-level tenant
-isolation beyond this triple — all entries for the same `(Scope, Environment)` are returned
-together by `GetAllAsync`.
+Every entry is identified by `(Scope, Environment, TenantId, Key)`, the unique constraint on the
+entries table. `GetAllAsync` returns global (`TenantId = ""`) entries only; tenant entries come
+from the `...ForTenant...` and `...AllTenants...` methods.
 
 - `Scope` — logical application name (e.g. `"MyApp"`). Set once in `DbConfigOptions`.
 - `Environment` — deployment environment (e.g. `"Production"`, `"Staging"`). Typically bound
@@ -26,7 +27,7 @@ together by `GetAllAsync`.
   `Section:Sub` stores as `"Section:Sub"` and round-trips as `IConfiguration["Section:Sub"]`
   or `IConfiguration.GetSection("Section")["Sub"]`.
 
-Both columns are indexed alongside `ModifiedUtc DESC` for the polling watermark query. Never
+The watermark index is `(Scope, Environment, TenantId, ModifiedUtc DESC)`. Never
 add a secondary index on `Key` alone — the composite unique constraint is already indexed.
 
 ## §8.2 — `IsSecret` Flag
@@ -58,9 +59,8 @@ host reads the value in-process. Any new endpoint that serializes entries or aud
 IsSecret=true). The audit read endpoint decrypts before returning to callers.
 
 **Post-hoc flag flip:** flipping `IsSecret` after a row exists produces undefined behavior.
-See §2.12 for the edge case details. Document this to consumers; the package intentionally
-does not silently re-encrypt. This is documented in `architecture.md` §2.12 and in the README Security
-section.
+See `encryption.md` §2.12 for the edge case details. Document this to consumers; the package
+intentionally does not silently re-encrypt.
 
 ## §8.3 — Hand-Written SQL Schema (no EF Core migrations)
 
@@ -84,105 +84,41 @@ To change the schema:
 - Run the tests on both engines to verify the schema applies cleanly (§8.4).
 
 To add a column to an existing table, append a guarded `ALTER TABLE ... ADD` after the
-`CREATE TABLE` in both scripts (decision D8; `IsWriteOnly` is the reference example).
+`CREATE TABLE` in both scripts (decision D8; `IsWriteOnly` is the reference example). On
+PostgreSQL guard it with an `information_schema` check in a `DO` block, not
+`ADD COLUMN IF NOT EXISTS`, which takes an ACCESS EXCLUSIVE lock on every host start.
+
+A new field also has to be added to every `new ConfigEntryRecord(...)` projection and mapping
+in the stores. Optional record parameters default silently, so a missed projection for a flag
+like `IsWriteOnly` compiles and leaks the value.
+
+`Scope`, `Environment`, `TenantId` and `Key` use binary collations
+(`Latin1_General_100_BIN2`, `"C"`); keep them on any new table. The scripts never alter an
+existing column, so changing a collation or type on a populated table is a manual step: it takes
+a `Sch-M` (SQL Server) or `ACCESS EXCLUSIVE` (PostgreSQL) lock, so quiesce the host first. SQL
+Server does not support `ONLINE = ON` for collation changes.
 
 If the entity set ever grows enough to warrant real EF migrations, that is a decision to record in
 `.claude/references/decisions.md`, not an incremental change.
 
-## §8.4 — Dual-Database Testing
-
-Every test that touches `IConfigStore`, `EfCoreConfigStore`, or any HTTP endpoint that calls
-the store MUST have coverage on both SQL Server and PostgreSQL. Use the Testcontainers
-fixtures:
-
-```csharp
-[Collection("SqlServer")]
-public class MyStoreSqlServerTests(SqlServerFixture db) { ... }
-
-[Collection("PostgreSql")]
-public class MyStorePgTests(PostgreSqlFixture db) { ... }
-```
-
-Test categories:
-
-| Category | What it covers |
-|---|---|
-| `Unit` | Pure logic, `InMemoryConfigStore`, no containers required |
-| `SqlServer` | `EfCoreConfigStore` + endpoints against a real MSSQL Testcontainer |
-| `PostgreSql` | `EfCoreConfigStore` + endpoints against a real PG Testcontainer |
-| `E2E` | Full host pipeline via `Microsoft.AspNetCore.TestHost` |
-
-Never add a SQL Server-only test for behavior that is equally applicable to PostgreSQL. The
-`IUniqueConstraintDetector` implementations are engine-specific — unit-test each detector in
-isolation, then use the shared store tests to verify the integration.
-
-## §8.5 — xUnit v3 MTP Runner Quirk
-
-The test project uses `UseMicrosoftTestingPlatformRunner=true` (xUnit v3 MTP runner). Running
-via `dotnet test` may exit with code 5 ("zero tests ran") even when tests exist. This is a
-known xUnit v3 / MTP interop issue.
-
-Always run tests by invoking the test executable directly:
-
-```bash
-cd src/tests/DbConfig.Tests/bin/Debug/net8.0
-./DbConfig.Tests            # ./DbConfig.Tests.exe on Windows
-```
-
-Or with a filter:
-
-```bash
-./DbConfig.Tests --filter-trait "Category=Unit"
-./DbConfig.Tests --filter-trait "Category=SqlServer"
-./DbConfig.Tests --filter-trait "Category=PostgreSql"
-```
-
-Current suite: 513 tests (verified 2026-10-22 via `--list-tests`; 544 cases run once theory rows expand). Packages and tests multi-target,
-so pick the `bin/Debug/net8.0` or `bin/Debug/net10.0` executable deliberately. Any new behavior requires at least one
-test. Any new store-touching behavior requires tests on both engines.
-
 ## §8.6 — Watermark-Based Polling + DELETE Caveat
 
-The polling loop uses `GetLatestModifiedUtcAsync` as its change detector. It only sees a
+The polling loop uses a `MAX(ModifiedUtc)` watermark as its change detector. It only sees a
 change if some row's `ModifiedUtc` has advanced since the last poll.
 
-**Caveat — direct-SQL DELETE:** If a row is deleted directly in the database (not via the
-HTTP `DELETE` endpoint), the watermark does not advance. The polling provider will not
-reflect the deletion until another row's `ModifiedUtc` advances for an unrelated reason.
+**Caveat — deletes:** removing a row does not advance the watermark, so the provider keeps
+serving the deleted key until another row in scope is written (or the host restarts). This is
+true for direct SQL AND for the HTTP `DELETE` endpoint: it calls `DeleteAsync` /
+`DeleteForTenantAsync` and then `IDbConfigReloadSignal.Trigger()`, which checks the same
+watermark (§2.4). `E2E/FullRoundTripTests.cs` writes a sentinel entry after the delete for
+exactly this reason.
 
-The HTTP `DELETE /{scope}/{env}/{*key}` endpoint:
-1. Calls `IConfigStore.DeleteAsync`.
-2. Calls `IDbConfigReloadSignal.TriggerReload()`.
+So: do not assume a delete took effect in running hosts, and write tests for delete behavior
+with a later upsert. Fixing it (forced reload, row count or soft delete) is a source change to
+decide deliberately, not a side effect of other work.
 
-Step 2 forces an immediate reload regardless of the watermark. Direct-SQL mutations (DBA
-tools, migrations) skip this signal and are therefore invisible until the watermark moves.
-
-Document this in any tooling that directly mutates the entries table. Never attempt to
-"fix" it inside the provider — the invariant is by design for v0.1.0.
-
-## §8.7 — Demo Auth (NOT for Production)
-
-`samples/PaymentsApi/` demonstrates the **unified `MapDbConfigAdmin`** mount
-with built-in cookie login (`opts.UseBuiltInLogin<AppSettingsCredentialValidator>()`).
-The validator checks the submitted password against `Auth:Password` in
-`appsettings.json`. One cookie covers both the UI (`/admin/dbconfig`) and the
-HTTP API (`/admin/dbconfig/api`) — the React app calls its own backend right
-after sign-in with no separate auth scheme.
-
-This pattern is NOT production-grade — a single shared password is fine for a
-demo but real deployments need per-user credentials. Production hosts should
-either:
-- Integrate the built-in cookie login with a real `IDbConfigCredentialValidator`
-  that hashes/verifies passwords against a database or identity provider, or
-- Skip the built-in surface entirely and use pattern 3 from the auth docs —
-  `.RequireAuthorization("DbConfigAdmin")` with an existing OIDC / Windows Auth /
-  JWT scheme on the host (works on both the unified `MapDbConfigAdmin` return
-  values and the v0.9.0 split form).
-
-See `security.md` §1.6 for the auth boundary and `architecture.md` §2.8 for the
-composition patterns. The package never owns identity; the consumer-implemented
-`IDbConfigCredentialValidator` is the security boundary for the built-in cookie
-flow.
+Direct-SQL mutations (DBA tools, scripts) also skip the signal and the audit log. Document this
+in any tooling that directly mutates the entries table.
 
 ## §8.8 — Shared Scopes: Conventions and Authorization
 
@@ -210,152 +146,6 @@ readers, not from the apps — every app's process can read every byte (`securit
 **Testing:** when adding scoped behavior, include precedence tests with at least 3 scopes to
 prove the ordering is stable (not just two-scope alternation).
 
-## §8.9 — Encryption: what to mark IsSecret
-
-**Mark IsSecret=true:** connection strings, API keys, OAuth client secrets, JWT signing
-keys, passwords, encryption keys, third-party tokens.
-
-**Leave IsSecret=false (plaintext):** feature flags, log levels, polling intervals,
-URLs, tenant/scope names, public OAuth client IDs, numeric tuning parameters.
-
-**Why the split:** non-secret values stay readable in DB tools (psql, SSMS, EF Core
-LINQpad scripts). Operations gets debug-friendly visibility for ~80% of config; the
-20% that's actually sensitive gets protected.
-
-**Key persistence:** the default ASP.NET Data Protection key ring is ephemeral
-(process-scoped, regenerated on every host startup). For multi-instance or restart-stable
-deployments, configure persistence in `Program.cs`:
-
-```csharp
-builder.Services.AddDataProtection()
-    .PersistKeysToFileSystem(new DirectoryInfo(keyDirectory))
-    .ProtectKeysWithCertificate(certThumbprint);
-builder.AddDbConfig(b => { ... });   // picks up the configured ring via TryAddSingleton
-```
-
-**Key rotation:** Data Protection handles this automatically — new keys roll every 90
-days; old keys retained for decryption indefinitely until you explicitly revoke them.
-
-## §8.10 — Audit log: retention and queries
-
-**Retention:** the package ships NO automatic pruner. Recommended pattern:
-
-```sql
--- SQL Server (weekly job)
-DELETE FROM AuditEntries
-WHERE ModifiedUtc < DATEADD(day, -90, SYSUTCDATETIME());
-```
-
-```sql
--- PostgreSQL (weekly job)
-DELETE FROM "audit_entries"
-WHERE "modified_utc" < (NOW() - INTERVAL '90 days');
-```
-
-90 days is a reasonable default for non-regulated workloads. Compliance scenarios (PCI,
-HIPAA, SOX) may require longer; check your auditor.
-
-**Cross-scope reads:** the audit HTTP endpoint honors `scopeFilter`. A consumer with
-`scopeFilter: "MyApp"` can read audit history only for keys under `MyApp/*`. Cross-scope
-reads from that host return 403.
-
-**Direct DB mutations:** if someone runs a SQL `UPDATE` or `INSERT` directly on
-the entries table (bypassing the store), NO audit row is written. The audit log is
-only as good as your discipline about always going through the API.
-
-**Audit values encrypted:** IsSecret old/new values are stored as ciphertext. Querying
-the audit table directly with SSMS won't reveal secret values — only the package's
-audit reader (which has the encryptor) can decrypt them.
-
-### Migration runbook for collation change
-
-The `20260517000001_CaseSensitiveScopeColumns` migration acquires `Sch-M` (SQL Server) or
-`AccessExclusiveLock` (PostgreSQL) on the entries and audit tables (`ConfigEntries`/`AuditEntries` on SQL Server, `config_entries`/`audit_entries` on PostgreSQL) for the
-duration of the ALTER. For tables under live read load, quiesce the host (or use a maintenance
-window) before applying. SQL Server does NOT support `ONLINE = ON` for collation changes. For
-PostgreSQL, the lock is brief (text→text type change) but still blocks readers.
-
-## §8.11 — Read auditing retention
-
-Read audits, when enabled, can dominate the audit table by row count — every GET
-produces a row. Recommended retention is shorter than for mutations:
-
-```sql
--- SQL Server: keep read audits for 30 days, mutation audits for 90
-DELETE FROM AuditEntries
-WHERE Action = 'Read' AND ModifiedUtc < DATEADD(day, -30, SYSUTCDATETIME());
-
-DELETE FROM AuditEntries
-WHERE Action IN ('Insert', 'Update', 'Delete')
-  AND ModifiedUtc < DATEADD(day, -90, SYSUTCDATETIME());
-```
-
-PostgreSQL equivalent uses `INTERVAL '30 days'`. Tune per your compliance posture.
-The package ships no automatic pruner; document your retention SQL alongside your
-DB maintenance scripts.
-
-**Tracking key sentinels:** read audits for list endpoints use `Key='*'`. Filter
-these separately if you want to track "list accesses" vs "single-key accesses":
-
-```sql
--- Single-key reads (compliance-relevant for secret accesses)
-SELECT * FROM AuditEntries
-WHERE Action = 'Read' AND Key != '*' AND ModifiedUtc > @since;
-```
-
-## §8.12 — Pre-build secret reads with type-mapped encryptor
-
-When using a type-mapped `IConfigEncryptor` registration (the common case for KMS
-or Vault integrations with DI-injected dependencies), the polling provider can only
-decrypt AFTER `host.StartAsync` has run the `DbConfigEncryptorActivator` hosted
-service.
-
-If a piece of code reads a secret config value during `ConfigureServices` or
-inside another extension's bootstrap (before `host.Build` returns), it gets a clear
-`InvalidOperationException`. The message instructs the developer to move the read
-to a request handler, hosted service, or `OnStarted` callback.
-
-**Why this is fine in practice:** ASP.NET Core configuration values are typically
-read in three places:
-1. `IOptions<T>` registrations (deferred — read lazily by consumers post-build) ✓ works
-2. Request handlers (post-build) ✓ works
-3. Background services (`IHostedService.StartAsync`, post-build) ✓ works
-
-The pattern that DOESN'T work is reading `builder.Configuration["MySecret"]` directly
-during `ConfigureServices` to pass to another extension method as a value. If you need
-that pattern, use instance-registered encryption (no deferred decryption).
-
-**Migration path for v0.5.0 → v0.6.0 consumers:** instance-registered encryptors continue
-working with no code changes. Type-mapped is now a valid alternative for consumers
-who prefer the standard DI registration syntax.
-
-## §8.13 — Demo mode and screenshot tests
-
-The UI ships with a demo mode that replaces the Axios HTTP client with an in-memory
-adapter for deterministic screenshots and offline browsing.
-
-**Activation:**
-- Vite startup: `npm run dev -- --mode demo` sets `import.meta.env.MODE === 'demo'`
-- Runtime query string: `?demo` appended to any URL
-- Either trigger activates `ui/src/api/client.ts`'s demo-mode branch, lazily importing
-  `ui/src/demo/adapter.ts` and replacing the API surface
-
-**Demo data location:** `ui/src/demo/data.ts` — ~17 entries across 3 scopes
-(`PaymentService`, `Shared`, `PlatformDefaults`) with realistic audit history.
-
-**Bundle size guard:** the demo adapter is in a lazy chunk (~9 KB gzipped). Production
-builds without `?demo` triggers do NOT load it. NEVER import demo files from production
-code paths — always go through the runtime-gated dynamic import in `ui/src/api/client.ts`.
-
-**Screenshot tests (`ui/e2e/screenshots.spec.ts`):** Playwright starts Vite in
-`--mode demo` on port 5179. Each test navigates to `/?demo`, drives the UI to a known
-state, and captures to `website/static/img/screenshots/{NN-name}.png`. Tests use
-- `await page.locator('h2').filter({hasText: dialogTitle})` for dialog detection (the
-  custom Dialog component lacks `role='dialog'` — improving this is tracked for v0.6.0+)
-- `await page.emulateMedia({reducedMotion: 'reduce'})` for animation determinism
-
-**Run:** `cd ui && npm run screenshots` (after `npm run screenshots:install` once).
-
 ## §8.14 — Multi-Tenant Conventions
 
 v0.9.0 adds `TenantId` as a fourth scoping dimension on `ConfigEntry`. The following
@@ -373,6 +163,9 @@ Per the v0.5.0 collation fix, all four scope columns (`Scope`, `Environment`,
 `TenantId`, `Key`) use case-sensitive collation. `"Acme"` and `"acme"` are distinct
 tenant identifiers. Use consistent casing across all writes and reads. The resolver
 implementation is responsible for normalizing casing — the package does not normalize.
+Not every layer matches the database: the provider's per-tenant key dictionaries (and
+`InMemoryConfigStore`) compare keys case-insensitively, so two rows that differ only in key
+casing collapse into one value in `IConfiguration`.
 
 **Host owns tenant resolution via `ITenantResolver`.**
 The package ships `ITenantResolver` (interface) and `NullTenantResolver` (internal; returns
@@ -396,5 +189,5 @@ constraint loudly. See AGENTS.md's tenancy pointer and `architecture.md` §2.15.
 
 **Recommended memory ceiling: ~10K tenants × 100 keys (~200 MB).**
 The polling provider loads ALL tenants into memory on each reload. Beyond this ceiling,
-consider lazy per-tenant loading (tracked for v0.10.0+). Document this limit explicitly
+consider lazy per-tenant loading (not implemented). Document this limit explicitly
 in any host that expects large tenant counts.

@@ -10,6 +10,7 @@ Append-only. Newest last. Each entry: what was decided, why, and what it costs.
 **Why:** works identically on SQL Server and PostgreSQL with no broker, trigger, or extension.
 **Cost:** a direct-SQL `DELETE` does not advance the watermark, so it stays invisible until another
 row changes. Documented rather than fixed — see `project-specific.md` §8.6.
+Correction (2026-12): the same holds for an HTTP `DELETE`; `Trigger()` runs the same watermark check.
 
 ## D2 — Extract `Moberg.DbConfig.EntityFrameworkCore` as its own package (v0.3.0)
 **Decision:** move `DbConfigDbContext`, `EfCoreConfigStore`, the detector abstraction, and

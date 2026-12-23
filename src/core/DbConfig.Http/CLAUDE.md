@@ -15,10 +15,13 @@ endpoint handlers, and the auth contracts `IDbConfigAuthorizationFilter` /
   UI's built-in login, and consumers attaching a filter to `MapDbConfigHttp` without taking a UI
   dependency.
 - **Ships no `[Authorize]` attributes, no policies, no authentication middleware.** The host owns
-  identity. Composition patterns are in `.claude/rules/architecture.md` §2.8.
-- Write endpoints (`PUT`, `DELETE`, `POST /reload`) must call `IDbConfigReloadSignal.TriggerReload()`
-  after mutating, so in-process consumers don't wait out the polling interval.
-- `scopeFilter` is enforced at the group level — a write outside it returns 403 (root `AGENTS.md` §0.4).
+  identity. Composition patterns are in `.claude/rules/architecture-web.md` §2.8.
+- Write endpoints (`PUT`, `DELETE`, `POST /reload`) call `IDbConfigReloadSignal.Trigger()`,
+  so in-process consumers don't wait out the polling interval. It does not pick up deletes
+  (`.claude/rules/project-specific.md` §8.6).
+- `scopeFilter`: the group filter checks only the `{scope}` route value (outside it: 403, root
+  `AGENTS.md` §0.4). `GET /` and `GET /audit` have none and enforce it in the handler; any new
+  endpoint without `{scope}` must do the same.
 - GET responses return plaintext; the store decrypts before the HTTP layer sees a value. The
   exception is write-only entries and audit rows: every value-serializing endpoint passes its
   result through `Endpoints/WriteOnlyRedaction`, and any new endpoint must do the same.

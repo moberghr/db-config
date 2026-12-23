@@ -5,7 +5,7 @@
 
 ## What this is
 
-The provider-agnostic core: `IConfigStore`, `ConfigEntry`, `DbConfigOptions`, `DbConfigBuilder`,
+The provider-agnostic core: `IConfigStore`, `ConfigEntryRecord`, `DbConfigOptions`, `DbConfigBuilder`,
 `DbConfigConfigurationSource`/`Provider`, `IDbConfigReloadSignal`, `ITenantResolver`, and the
 test-only `InMemoryConfigStore`.
 
@@ -21,8 +21,8 @@ test-only `InMemoryConfigStore`.
 - `InMemoryConfigStore` is a test helper: in-process only, no persistence, no reload coordination
   across hosts. (It does lock internally, so the limitation is durability and scope, not raw thread
   safety.) Do not promote it to a supported store.
-- `DbConfigConfigurationProvider.TryGet` is the hot read path. Tenant → scope → global fallback
-  lives here, never in a store implementation.
+- `DbConfigConfigurationProvider.TryGet` is the hot read path. Tenant → global fallback lives here,
+  never in a store; scope precedence is applied here at load time (`.claude/rules/architecture.md` §2.11, §2.16).
 
 ## Dependencies / boundaries
 
