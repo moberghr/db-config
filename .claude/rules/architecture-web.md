@@ -100,8 +100,8 @@ dependency.
   `capturedScopeFilter`. A new endpoint without `{scope}` in its route must do the same.
 - The cookie filter does not set `HttpContext.User`, so under built-in login `ModifiedBy` in
   entries and audit rows is null.
-- `LocalRequestsOnlyAuthorizationFilter` is for local development only: behind a reverse proxy on the
-  same machine every caller looks local.
+- `LocalRequestsOnlyAuthorizationFilter` is for local development only. Never use it as the access
+  check of a deployment, least of all behind a reverse proxy.
 
 ## §2.9 — UI Embedding Pipeline
 

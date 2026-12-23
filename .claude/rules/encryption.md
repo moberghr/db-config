@@ -92,6 +92,11 @@ builder.AddDbConfig(b => { ... });
 
 This is a type-mapped registration, so §8.12 applies.
 
+**Switching an existing deployment:** the default encryptor and the host's ring use different
+application names and usually different key rings, so secrets that are already stored can no longer be
+decrypted. Plan to enter them again after the switch. Also set `.SetApplicationName("...")` on the
+host's ring when several instances or install paths share it.
+
 **Key rotation:** with a persisted ring, Data Protection handles this automatically — new keys roll every 90
 days; old keys retained for decryption indefinitely until you explicitly revoke them.
 
@@ -111,7 +116,8 @@ to a request handler, hosted service, or `OnStarted` callback.
 read in three places:
 1. `IOptions<T>` registrations (deferred — read lazily by consumers post-build) ✓ works
 2. Request handlers (post-build) ✓ works
-3. Background services (`IHostedService.StartAsync`, post-build) ✓ works
+3. Hosted services registered after `AddDbConfig` ✓ works. One registered before it starts before
+   the activator, so a secret read in its `StartAsync` throws
 
 The pattern that DOESN'T work is reading `builder.Configuration["MySecret"]` directly
 during `ConfigureServices` to pass to another extension method as a value. If you need

@@ -5,7 +5,7 @@
 
 ## What this is
 
-The demo host (PostgreSQL, port 55432 via the root `docker-compose.yml`). Shows the unified
+The demo host (PostgreSQL, port 55432 via the `docker-compose.yml` in this folder). Shows the unified
 `MapDbConfigAdmin` mount with built-in cookie login
 (`opts.UseBuiltInLogin<AppSettingsCredentialValidator>()`). One cookie covers the UI
 (`/admin/dbconfig`) and the HTTP API (`/admin/dbconfig/api`).
@@ -15,7 +15,7 @@ after changing a public API.
 
 ## Local conventions
 
-- **NOT production-grade auth.** `AppSettingsCredentialValidator` checks one shared password from
+- **§8.7 — NOT production-grade auth.** `AppSettingsCredentialValidator` checks one shared password from
   `Auth:Password` in `appsettings.json`. Fine for a demo, wrong for a real deployment — never cite
   this file as the recommended pattern.
 - A real deployment either keeps the built-in login with an `IDbConfigCredentialValidator` that

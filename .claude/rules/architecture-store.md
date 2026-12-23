@@ -187,7 +187,8 @@ either both succeed or both roll back.
 **Encryption:** OldValue and NewValue carry the same form as the source entry's Value column
 (ciphertext when IsSecret=true). The audit reader decrypts before returning to the caller.
 When an update turns a plain entry secret, the store encrypts the old value for the audit row
-too, so the row's `IsSecret` always describes both values.
+too, so the row's `IsSecret` describes both values. It does not do this the other way round
+(secret to plain): see the known gap under "Edge case" in `encryption.md`.
 
 **Write-only:** `IsWriteOnly` on an audit row is set when the entry was write-only before or
 after the change, and the audit reader also sets it for rows whose key is write-only now. The
