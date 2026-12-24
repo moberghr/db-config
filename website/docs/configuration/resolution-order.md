@@ -160,11 +160,11 @@ The deletion takes effect in-process at different latencies depending on the del
 
 | Delete path | Reload trigger | Latency |
 |---|---|---|
-| `DELETE` HTTP endpoint via UI / API | Endpoint calls `IDbConfigReloadSignal.TriggerReload()` after the row is deleted | Immediate (next async tick) |
-| `IConfigStore.DeleteAsync(...)` from your code | No automatic signal — inject `IDbConfigReloadSignal` and call `TriggerReload()` yourself, or wait for the next poll tick | Up to one poll interval (default 30s) |
+| `DELETE` HTTP endpoint via UI / API | Endpoint calls `IDbConfigReloadSignal.Trigger()` after the row is deleted | Immediate (next async tick) in the process that handled the request |
+| `IConfigStore.DeleteAsync(...)` from your code | No automatic signal — inject `IDbConfigReloadSignal` and call `Trigger()` yourself | Immediate after `Trigger()`. Without it, the same as a direct SQL delete |
 | Direct SQL `DELETE FROM DbConfig_Entries WHERE ...` | No signal. **Watermark does not advance** (DELETE doesn't bump any row's `ModifiedUtc`) | **The polling provider will NOT reload until some other row's `ModifiedUtc` advances.** Until then, the deleted value persists in-memory |
 
-The direct-SQL caveat is the only known invariant violation in the current design — mutations should always go through the API. See [scopes.md](./scopes.md) for write-isolation patterns.
+Polling alone never notices a delete, because no row gets a newer `ModifiedUtc`. That also applies to other running instances: they see the delete when another row changes, when they get their own `POST /reload`, or when they restart. See [scopes.md](./scopes.md) for write-isolation patterns.
 
 ### Layered fallback after deletes
 

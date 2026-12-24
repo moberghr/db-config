@@ -2,8 +2,8 @@
 
 > **NOT FOR PRODUCTION.** Built-in cookie login covers both the UI and the
 > HTTP API under a single unified mount (`MapDbConfigAdmin`), single shared
-> password from `appsettings.json`, mocked Stripe integration, ephemeral
-> Data Protection key ring. This is a runnable demo, not a hardened service.
+> password from `appsettings.json`, mocked Stripe integration, encryption
+> keys that stay on this machine. This is a runnable demo, not a hardened service.
 
 A multi-tenant SaaS that processes Stripe payments on behalf of merchants.
 Each merchant (tenant) has their own Stripe account. Some config is global
@@ -161,11 +161,12 @@ Behind the scenes:
 - Business endpoints are UNAUTHENTICATED. Only the admin surfaces under
   `/admin/dbconfig` (UI + `/admin/dbconfig/api`) are cookie-gated. Wire your
   own auth on the business endpoints before doing anything real.
-- The Data Protection key ring is ephemeral and process-scoped. Restarting
-  the host invalidates all existing ciphertext. For multi-instance or
-  restart-stable encryption, call
-  `builder.Services.AddDataProtection().PersistKeysToFileSystem(...)`
-  BEFORE `builder.AddDbConfig(...)`. See the top-level README.
+- Secrets are encrypted with DbConfig's default keys, which stay on this
+  machine and are lost with a container. For anything beyond the demo,
+  persist the host's Data Protection keys and register
+  `DataProtectionConfigEncryptor` as `IConfigEncryptor` BEFORE
+  `builder.AddDbConfig(...)`. `AddDataProtection()` alone does not change
+  the keys DbConfig uses. See `website/docs/operations/key-persistence.md`.
 - The seed runs only when the store is empty. To re-seed, truncate
   `DbConfig_Entries` and `DbConfig_AuditEntries` and restart.
 - This sample uses Postgres only. For SQL Server, swap the project reference

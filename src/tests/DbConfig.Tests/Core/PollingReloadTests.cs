@@ -136,6 +136,25 @@ public sealed class PollingReloadTests
         reloadFired.ShouldBeFalse();
     }
 
+    [TimedFact]
+    public async Task Trigger_AfterADelete_ReloadsWithoutANewerEntry()
+    {
+        var (provider, _, store) = CreateSut();
+        await store.UpsertAsync(new ConfigEntryRecord(App, Env, string.Empty, "Key1", "value", false, DateTimeOffset.UtcNow, null), TestContext.Current.CancellationToken);
+        provider.Load();
+        provider.TryGet("Key1", out _).ShouldBeTrue();
+
+        await store.DeleteAsync(App, Env, "Key1", TestContext.Current.CancellationToken);
+
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        provider.GetReloadToken().RegisterChangeCallback(_ => tcs.TrySetResult(true), null);
+
+        provider.Trigger();
+
+        await tcs.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        provider.TryGet("Key1", out _).ShouldBeFalse();
+    }
+
     /// <summary>
     /// Wraps an <see cref="InMemoryConfigStore"/> and counts calls to
     /// <see cref="GetLatestModifiedUtcAsync"/> so tests can deterministically detect

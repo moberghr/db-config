@@ -84,7 +84,7 @@ public sealed class FullRoundTripTests
     }
 
     [TimedFact(60_000)]
-    public async Task Delete_ThenPoll_IConfigurationLosesKey()
+    public async Task Delete_IConfigurationLosesKey()
     {
         const string key = "DeleteSection/Key";
         const string configKey = "DeleteSection:Key";
@@ -109,20 +109,12 @@ public sealed class FullRoundTripTests
             TestContext.Current.CancellationToken);
         deleteResponse.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
-        // Poll for the key to disappear. After a delete alone the watermark does not advance,
-        // so we PUT a sentinel entry to advance the watermark and trigger a reload.
-        const string sentinelKey = "DeleteSection/Sentinel";
-        var sentinelBody = new { value = "sentinel", isSecret = false };
-        await _client.PutAsJsonAsync(
-            $"/api/dbconfig/{EndToEndFixture.Scope}/{EndToEndFixture.EnvName}/{sentinelKey}",
-            sentinelBody,
-            TestContext.Current.CancellationToken);
-
+        // The endpoint fires the reload signal; nothing else is written.
         var disappeared = await EndToEndFixture.WaitUntilAsync(
             () => _configuration[configKey] is null,
             TimeSpan.FromSeconds(5));
 
-        disappeared.ShouldBeTrue("IConfiguration should no longer contain the deleted key after polling");
+        disappeared.ShouldBeTrue("IConfiguration should no longer contain the deleted key");
         _configuration[configKey].ShouldBeNull();
     }
 

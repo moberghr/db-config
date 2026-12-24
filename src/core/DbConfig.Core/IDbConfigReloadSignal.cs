@@ -6,6 +6,13 @@ namespace DbConfig.Core;
 /// </summary>
 public interface IDbConfigReloadSignal
 {
-    /// <summary>Schedule an immediate reload of the configuration provider. Idempotent.</summary>
+    /// <summary>
+    /// Schedule an immediate reload of the configuration provider, whether or not any entry is newer,
+    /// so a delete is picked up too. Idempotent.
+    /// </summary>
+    /// <remarks>
+    /// Do not call this from a change callback such as <c>IOptionsMonitor.OnChange</c>: every requested
+    /// reload runs those callbacks again.
+    /// </remarks>
     void Trigger();
 }

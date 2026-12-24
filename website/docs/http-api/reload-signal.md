@@ -20,8 +20,8 @@ public interface IDbConfigReloadSignal
 ```
 
 Calling `Trigger()` causes the `DbConfigConfigurationProvider` to re-read from the store
-immediately and fire `IChangeToken` if any values changed. This is the same thing the
-polling timer does on every tick, but on-demand.
+immediately and fire `IChangeToken`. Unlike the polling timer it does not first check whether
+any row is newer, so it also picks up deletes.
 
 ## Who calls it
 
@@ -44,8 +44,8 @@ curl -X POST http://localhost:5000/api/dbconfig/reload \
 ```
 
 This is useful after an out-of-band database change (e.g. a migration script that inserts
-seed data). However, note that the watermark-based polling loop will also pick up the change
-within one `ReloadInterval` (default 30 seconds) even without the explicit signal.
+seed data). Polling also picks up new and changed rows within one `ReloadInterval` (default 30
+seconds) without the signal, but not deleted ones.
 
 ## Lazy resolution
 
@@ -90,9 +90,9 @@ builder.Services.AddSingleton<IFoo>(sp =>
 The reload cycle:
 
 1. `Trigger()` is called
-2. The polling provider's timer callback wakes up (or an internal set-event mechanism fires)
-3. `GetAllAsync` / `GetAllScopedAsync` is called on the store
-4. If any values changed, the provider updates its internal dictionary and calls `OnReload()`
+2. A background task starts the reload; if one is already running, it waits for that one to finish
+3. All entries are read from the store, without the timestamp check that polling makes first
+4. The provider replaces its values and calls `OnReload()`, whether or not a value changed
 5. `OnReload()` fires the `IChangeToken`, which notifies all registered change-token consumers
 6. `IOptionsMonitor<T>.OnChange` callbacks receive the new values
 
@@ -105,6 +105,7 @@ Even without an explicit `Trigger()` call, the polling timer runs every `ReloadI
 (default 30 seconds). The signal is an optimization for low-latency scenarios; the polling
 loop is the safety net.
 
-The two paths are complementary. Direct SQL mutations (bypassing the API) are only visible
-via the polling path, and only when another row's `ModifiedUtc` advances. See the
+The two paths are complementary. Direct SQL mutations (bypassing the API) send no signal. Polling
+picks them up once a row's `ModifiedUtc` advances; `POST /reload` picks them up at once, deleted rows
+included, in the instance that receives the call. See the
 [Introduction](../intro.md) for the full list of known limitations.

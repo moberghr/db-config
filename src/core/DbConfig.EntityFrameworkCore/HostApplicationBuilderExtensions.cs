@@ -115,7 +115,7 @@ public static class HostApplicationBuilderExtensions
         }
         else
         {
-            // No consumer registration — construct the default ephemeral encryptor and register
+            // No consumer registration — construct the default encryptor, with its own key ring, and register
             // it as a concrete singleton so both the polling side (direct) and the HTTP side (DI)
             // use the same key ring.
             var dpProvider = DataProtectionProvider.Create("DbConfig");
@@ -142,7 +142,7 @@ public static class HostApplicationBuilderExtensions
                 sp.GetRequiredService<TimeProvider>(),
                 sp.GetRequiredService<DbConfigOptions>(),
                 sp.GetService<IConfigEncryptor>(),
-                enableAuditLog: true,
+                enableAuditLog: options.EnableAuditLog,
                 tenantResolver: sp.GetService<ITenantResolver>());
         });
 
@@ -238,7 +238,7 @@ public static class HostApplicationBuilderExtensions
             TimeProvider.System,
             options,
             encryptor: null,
-            enableAuditLog: true,
+            enableAuditLog: options.EnableAuditLog,
             tenantResolver: null);
 
         var source = new DbConfigConfigurationSource(options, pollingStore, TimeProvider.System, NullLoggerFactory.Instance);

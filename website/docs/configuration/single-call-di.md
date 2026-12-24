@@ -168,13 +168,15 @@ on pre-build secret reads.
 
 ## Data Protection key persistence
 
-`AddDbConfig` calls `services.TryAddSingleton<IDataProtectionProvider>` to ensure Data
-Protection is available. If you configure key persistence, do it **before** `AddDbConfig`:
+The default encryptor keeps its own keys and does not use the host's `AddDataProtection()`
+settings. To use persistent keys, configure them and register the encryptor on them, both
+**before** `AddDbConfig`:
 
 ```csharp
 builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(new DirectoryInfo("/var/dbconfig/keys"))
     .ProtectKeysWithCertificate("thumbprint");
+builder.Services.AddSingleton<IConfigEncryptor, DataProtectionConfigEncryptor>();
 
 builder.AddDbConfig(b => { ... });
 ```
