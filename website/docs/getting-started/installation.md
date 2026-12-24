@@ -42,9 +42,9 @@ reference it directly if you are writing a custom `IConfigStore` implementation.
 
 ### Optional: persistent Data Protection keys
 
-The default Data Protection key ring is ephemeral. Encrypted values become unreadable after
-a process restart. If you use `IsSecret = true`, configure key persistence before your first
-deployment:
+By default the encryption keys stay on one machine and are lost with a container, and the
+encrypted values with them. If you use `IsSecret = true`, configure key persistence before your
+first deployment:
 
 ```bash
 dotnet add package Microsoft.AspNetCore.DataProtection.AzureStorage

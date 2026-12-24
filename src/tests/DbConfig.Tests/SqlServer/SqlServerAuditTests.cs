@@ -3,6 +3,8 @@ using DbConfig.EntityFrameworkCore;
 using DbConfig.Provider.SqlServer;
 using DbConfig.Tests.TestData;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Shouldly;
 
 namespace DbConfig.Tests.SqlServer;
@@ -169,6 +171,30 @@ public sealed class SqlServerAuditTests : IAsyncLifetime
         var history = await _auditStore.GetHistoryAsync(App, Env, "NoAuditKey", 10, CancellationToken.None);
 
         history.ShouldBeEmpty();
+    }
+
+    [Theory(Timeout = 60_000)]
+    [InlineData(true, 2)]
+    [InlineData(false, 0)]
+    public async Task AddDbConfig_EnableAuditLog_DecidesWhetherTheStoreWritesAuditRows(bool enabled, int expectedRows)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var builder = Host.CreateApplicationBuilder();
+        builder.AddDbConfig(b =>
+        {
+            b.Options.Scope = App;
+            b.Options.Environment = Env;
+            b.Options.EnableAuditLog = enabled;
+            b.UseSqlServer(_fixture.ConnectionString);
+        });
+        using var host = builder.Build();
+        var store = host.Services.GetRequiredService<IConfigStore>();
+
+        await store.UpsertAsync(new ConfigEntryRecord(App, Env, string.Empty, "SwitchKey", "value", false, DateTimeOffset.UtcNow, null), ct);
+        await store.DeleteAsync(App, Env, "SwitchKey", ct);
+
+        var history = await _auditStore.GetHistoryAsync(App, Env, "SwitchKey", 10, ct);
+        history.Count.ShouldBe(expectedRows);
     }
 
     [TimedFact(30_000)]

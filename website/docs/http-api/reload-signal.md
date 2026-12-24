@@ -20,8 +20,8 @@ public interface IDbConfigReloadSignal
 ```
 
 Calling `Trigger()` causes the `DbConfigConfigurationProvider` to re-read from the store
-immediately and fire `IChangeToken` if any values changed. This is the same thing the
-polling timer does on every tick, but on-demand.
+immediately and fire `IChangeToken`. Unlike the polling timer it does not first check whether
+any row is newer, so it also picks up deletes.
 
 ## Who calls it
 
@@ -44,8 +44,8 @@ curl -X POST http://localhost:5000/api/dbconfig/reload \
 ```
 
 This is useful after an out-of-band database change (e.g. a migration script that inserts
-seed data). However, note that the watermark-based polling loop will also pick up the change
-within one `ReloadInterval` (default 30 seconds) even without the explicit signal.
+seed data). Polling also picks up new and changed rows within one `ReloadInterval` (default 30
+seconds) without the signal, but not deleted ones.
 
 ## Lazy resolution
 

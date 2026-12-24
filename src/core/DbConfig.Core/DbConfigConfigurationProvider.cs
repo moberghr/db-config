@@ -227,11 +227,14 @@ internal sealed class DbConfigConfigurationProvider : ConfigurationProvider, IDb
             return;
         }
 
-        // Schedule an immediate reload off the calling thread, mirroring what the timer callback does.
-        _ = Task.Run(() => OnTimerTick(state: null), _cts.Token);
+        // Schedule an immediate reload off the calling thread. Forced: a delete never advances the
+        // watermark, so the check the timer makes would skip it.
+        _ = Task.Run(() => TryReload(force: true), _cts.Token);
     }
 
-    private void OnTimerTick(object? state)
+    private void OnTimerTick(object? state) => TryReload(force: false);
+
+    private void TryReload(bool force)
     {
         if (_disposed)
         {
@@ -241,7 +244,7 @@ internal sealed class DbConfigConfigurationProvider : ConfigurationProvider, IDb
         // Exceptions MUST NOT propagate out of the timer callback — they crash the process.
         try
         {
-            PollForChangesAsync(_cts.Token).GetAwaiter().GetResult();
+            ReloadAsync(force, _cts.Token).GetAwaiter().GetResult();
         }
         catch (OperationCanceledException)
         {
@@ -253,7 +256,18 @@ internal sealed class DbConfigConfigurationProvider : ConfigurationProvider, IDb
         }
     }
 
-    private async Task PollForChangesAsync(CancellationToken ct)
+    private async Task ReloadAsync(bool force, CancellationToken ct)
+    {
+        if (!force && !await HasWatermarkAdvancedAsync(ct))
+        {
+            return;
+        }
+
+        await LoadAsync(ct);
+        OnReload();
+    }
+
+    private async Task<bool> HasWatermarkAdvancedAsync(CancellationToken ct)
     {
         // Composed path: BuildScopeList() returns [..IncludeScopes, Scope].
         // When IncludeScopes is empty it returns just [Scope], so a host with no scopes
@@ -264,16 +278,8 @@ internal sealed class DbConfigConfigurationProvider : ConfigurationProvider, IDb
             _options.Environment,
             ct);
 
-        var watermarkAdvanced = latestWatermark.HasValue
+        return latestWatermark.HasValue
             && (_lastWatermark is null || latestWatermark.Value > _lastWatermark.Value);
-
-        if (!watermarkAdvanced)
-        {
-            return;
-        }
-
-        await LoadAsync(ct);
-        OnReload();
     }
 
     private async Task LoadAsync(CancellationToken ct)

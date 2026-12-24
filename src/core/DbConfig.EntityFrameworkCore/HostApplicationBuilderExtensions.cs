@@ -142,7 +142,7 @@ public static class HostApplicationBuilderExtensions
                 sp.GetRequiredService<TimeProvider>(),
                 sp.GetRequiredService<DbConfigOptions>(),
                 sp.GetService<IConfigEncryptor>(),
-                enableAuditLog: true,
+                enableAuditLog: options.EnableAuditLog,
                 tenantResolver: sp.GetService<ITenantResolver>());
         });
 
@@ -238,7 +238,7 @@ public static class HostApplicationBuilderExtensions
             TimeProvider.System,
             options,
             encryptor: null,
-            enableAuditLog: true,
+            enableAuditLog: options.EnableAuditLog,
             tenantResolver: null);
 
         var source = new DbConfigConfigurationSource(options, pollingStore, TimeProvider.System, NullLoggerFactory.Instance);

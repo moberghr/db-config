@@ -229,10 +229,9 @@ or IP-allowlist scenarios.
 
 - The package never inspects the password — your validator is the security
   boundary. Hash and verify against your own user store.
-- The cookie value is signed (not encrypted) via ASP.NET Data Protection.
-  Configure key persistence (`PersistKeysToFileSystem` + cert) for
-  multi-instance or restart-stable deployments — the default in-memory key
-  ring rotates on every process restart.
+- The cookie value is encrypted and signed via ASP.NET Data Protection, with the
+  host's keys. Configure key persistence (`PersistKeysToFileSystem` + cert) for
+  multi-instance or restart-stable deployments.
 - Bake content like the username into the cookie payload only if you need it;
   the package's default payload is `dbconfig|<username>|<utc-iso-timestamp>`.
 - The built-in login is a single-factor flow with no rate limiting,

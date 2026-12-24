@@ -86,17 +86,19 @@ wraps `IDataProtectionProvider` from `Microsoft.AspNetCore.DataProtection`. It i
 registered automatically by `AddDbConfig` via `TryAddSingleton`.
 
 :::warning
-The default Data Protection key ring is **ephemeral**. Keys are process-scoped and
-regenerated on every restart. Any value encrypted with an ephemeral key ring becomes
-permanently unreadable after the process exits.
+The default encryptor keeps its own Data Protection keys in the platform's default location
+for the current user. It does **not** use the host's `AddDataProtection()` settings. Other
+machines cannot read those keys, and a container loses them when it is replaced. Values
+encrypted with lost keys are permanently unreadable.
 
-Configure key persistence **before** calling `AddDbConfig` for any non-toy deployment.
+For any non-toy deployment, configure persistent keys **and** register the encryptor on them
+before calling `AddDbConfig`, as shown below.
 :::
 
 ## Configure persistent key storage
 
 Persistent keys survive process restarts and allow multiple instances to share the same
-key ring. Configure key persistence before `AddDbConfig`:
+key ring. Pick one place for the keys, then register the encryptor so that it uses them:
 
 ```csharp
 // Single-instance: persist to the local filesystem
@@ -113,6 +115,9 @@ builder.Services.AddDataProtection()
 builder.Services.AddDataProtection()
     .PersistKeysToAWSSystemsManager("/MyApp/DataProtectionKeys");
 
+// Use the keys configured above. Without this line DbConfig keeps its own.
+builder.Services.AddSingleton<IConfigEncryptor, DataProtectionConfigEncryptor>();
+
 // Always register AddDbConfig AFTER configuring Data Protection
 builder.AddDbConfig(b =>
 {
@@ -122,8 +127,11 @@ builder.AddDbConfig(b =>
 });
 ```
 
-`AddDbConfig` uses `TryAddSingleton` for `IDataProtectionProvider`, so any prior
-configuration (your `AddDataProtection()` call above) takes precedence.
+This is a type-mapped registration: secret values are decrypted once the host has started, not
+while it is being built.
+
+Switching an existing deployment to other keys makes the values it already encrypted unreadable.
+Note the secret values first and enter them again afterwards.
 
 See [Key persistence](../operations/key-persistence.md) for cloud-specific examples and
 key rotation details.

@@ -44,13 +44,16 @@ Scope, Environment, or Tenant.
 Per-entry encryption via `IsSecret` flag:
 - Mark sensitive entries (`IsSecret = true`) → encrypted at rest using ASP.NET Core
   Data Protection (default). Non-secret values stay plaintext for debuggability.
-- The default Data Protection key ring is ephemeral and process-scoped. For multi-instance
-  or restart-stable deployments, persist keys BEFORE `AddDbConfig`:
+- The default encryptor keeps its own keys in the platform's default location for the current
+  user. It does not use the host's `AddDataProtection()` settings. For multi-instance or
+  restart-stable deployments, configure where the keys live AND register the encryptor on them,
+  BEFORE `AddDbConfig`:
 
   ```csharp
   builder.Services.AddDataProtection()
       .PersistKeysToFileSystem(new DirectoryInfo("/var/dbconfig/keys"))
       .ProtectKeysWithCertificate("thumbprint");
+  builder.Services.AddSingleton<IConfigEncryptor, DataProtectionConfigEncryptor>();
   builder.AddDbConfig(b => { ... });
   ```
 - Custom key management (Azure Key Vault, AWS KMS, etc.): register a custom
@@ -315,6 +318,9 @@ the polling provider until another row's `ModifiedUtc` advances. Always mutate v
 the HTTP `DELETE`/`PUT` endpoints fire the in-process reload signal. Direct DB writes from
 migrations or DBA tools are not first-class.
 
+The signal reaches only the process that handled the request. Other running instances learn of a
+delete when another row changes, when they get their own `POST /reload`, or when they restart.
+
 The HTTP `POST /reload` endpoint (mapped by `MapDbConfigHttp`) triggers an immediate in-process
 reload without waiting for the next poll interval.
 
@@ -387,7 +393,7 @@ operations, import/export, scope selector, and the access warning banner.
 - Two `EfCoreConfigStore` instances per host (polling provider + HTTP layer) both pointed
   at the same DB. They share no in-process state by design — the DB is the source of
   truth and the reload signal coordinates cache invalidation
-- Ephemeral Data Protection key ring by default — see Security section for
-  `PersistKeysToXxx` configuration
+- By default the encryption keys stay on one machine and are lost with a container — see the
+  Security section for shared, persistent keys
 
 See [Releases](https://moberg.github.io/db-config/releases) for the changelog.

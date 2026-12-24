@@ -4,17 +4,26 @@ sidebar_position: 2
 
 # Key persistence
 
-DbConfig encrypts secret entries using ASP.NET Core Data Protection. The default key ring
-is **ephemeral** — keys are process-scoped and not persisted. Encrypted values stored with
-an ephemeral key ring become permanently unreadable after the process exits.
+DbConfig encrypts secret entries using ASP.NET Core Data Protection. The default encryptor
+keeps its own keys in the platform's default location for the current user, and does **not**
+use the host's `AddDataProtection()` settings. Other machines cannot read those keys, and a
+container loses them when it is replaced. Values encrypted with lost keys are permanently
+unreadable.
 
 For any deployment where you use `IsSecret = true` and need values to survive a restart
-(which is almost every production deployment), configure key persistence before calling
-`AddDbConfig`.
+(which is almost every production deployment), do both of these before calling `AddDbConfig`:
+
+1. Configure where the keys live, with one of the setups below.
+2. Register the encryptor on those keys:
+   `AddSingleton<IConfigEncryptor, DataProtectionConfigEncryptor>()`. Without this line DbConfig
+   keeps using its own keys.
+
+Switching an existing deployment to other keys makes the values it already encrypted unreadable.
+Note the secret values first and enter them again afterwards.
 
 ## Why this matters
 
-Without persistent keys:
+Without persistent, shared keys:
 - Values encrypted in one deployment are unreadable after a redeploy
 - Multiple instances of the same app cannot decrypt each other's values
 - Rolling restarts (Kubernetes, App Service, etc.) cause decryption failures
@@ -30,6 +39,7 @@ For a single-instance host (a VM, a container with a persistent volume mount):
 builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(new DirectoryInfo("/var/dbconfig/keys"))
     .ProtectKeysWithCertificate("your-cert-thumbprint");
+builder.Services.AddSingleton<IConfigEncryptor, DataProtectionConfigEncryptor>();
 
 builder.AddDbConfig(b => { ... });
 ```
@@ -57,6 +67,7 @@ var keyIdentifier = new Uri("https://myvault.vault.azure.net/keys/my-key");
 builder.Services.AddDataProtection()
     .PersistKeysToAzureBlobStorage(blobClient)
     .ProtectKeysWithAzureKeyVault(keyIdentifier, new DefaultAzureCredential());
+builder.Services.AddSingleton<IConfigEncryptor, DataProtectionConfigEncryptor>();
 
 builder.AddDbConfig(b => { ... });
 ```
@@ -72,6 +83,7 @@ dotnet add package Amazon.AspNetCore.DataProtection.SSM
 ```csharp
 builder.Services.AddDataProtection()
     .PersistKeysToAWSSystemsManager("/MyApp/DataProtectionKeys");
+builder.Services.AddSingleton<IConfigEncryptor, DataProtectionConfigEncryptor>();
 
 builder.AddDbConfig(b => { ... });
 ```
@@ -92,6 +104,7 @@ var redis = ConnectionMultiplexer.Connect("localhost");
 
 builder.Services.AddDataProtection()
     .PersistKeysToStackExchangeRedis(redis, "DataProtection-Keys");
+builder.Services.AddSingleton<IConfigEncryptor, DataProtectionConfigEncryptor>();
 
 builder.AddDbConfig(b => { ... });
 ```
