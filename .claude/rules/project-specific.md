@@ -106,16 +106,16 @@ If the entity set ever grows enough to warrant real EF migrations, that is a dec
 The polling loop uses a `MAX(ModifiedUtc)` watermark as its change detector. It only sees a
 change if some row's `ModifiedUtc` has advanced since the last poll.
 
-**Caveat — deletes:** removing a row does not advance the watermark, so the provider keeps
-serving the deleted key until another row in scope is written (or the host restarts). This is
-true for direct SQL AND for the HTTP `DELETE` endpoint: it calls `DeleteAsync` /
-`DeleteForTenantAsync` and then `IDbConfigReloadSignal.Trigger()`, which checks the same
-watermark (§2.4). `E2E/FullRoundTripTests.cs` writes a sentinel entry after the delete for
-exactly this reason.
+**Caveat — deletes:** removing a row does not advance the watermark, so polling alone never
+notices it.
+- HTTP `DELETE` calls `IDbConfigReloadSignal.Trigger()`, a forced reload (§2.4), so the process
+  that handled the request drops the key at once.
+- Other running instances, and every instance after a direct SQL delete or a bare
+  `IConfigStore.DeleteAsync`, keep serving the key until another row in scope is written, they
+  get their own `Trigger()` or `POST /reload`, or they restart.
 
-So: do not assume a delete took effect in running hosts, and write tests for delete behavior
-with a later upsert. Fixing it (forced reload, row count or soft delete) is a source change to
-decide deliberately, not a side effect of other work.
+So: do not assume a delete took effect in every running host. Making polling notice deletes (row
+count or soft delete) is a source change to decide deliberately, not a side effect of other work.
 
 Direct-SQL mutations (DBA tools, scripts) also skip the signal and the audit log. Document this
 in any tooling that directly mutates the entries table.

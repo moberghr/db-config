@@ -17,8 +17,8 @@ endpoint handlers, and the auth contracts `IDbConfigAuthorizationFilter` /
 - **Ships no `[Authorize]` attributes, no policies, no authentication middleware.** The host owns
   identity. Composition patterns are in `.claude/rules/architecture-web.md` §2.8.
 - Write endpoints (`PUT`, `DELETE`, `POST /reload`) call `IDbConfigReloadSignal.Trigger()`,
-  so in-process consumers don't wait out the polling interval. It does not pick up deletes
-  (`.claude/rules/project-specific.md` §8.6).
+  so in-process consumers don't wait out the polling interval. Other instances do not see a
+  delete that way (`.claude/rules/project-specific.md` §8.6).
 - `scopeFilter`: the group filter checks only the `{scope}` route value (outside it: 403, root
   `AGENTS.md` §0.4). `GET /` and `GET /audit` have none and enforce it in the handler; any new
   endpoint without `{scope}` must do the same.

@@ -63,8 +63,7 @@ multi-tenancy (`architecture.md` §2.15, `project-specific.md` §8.14) are not r
 
 ## Traps
 
-- A delete (HTTP or SQL) is not picked up by running hosts until another row changes (`project-specific.md` §8.6).
-- `EnableAuditLog = false` has no effect through `AddDbConfig` (`architecture-store.md` §2.13).
+- Polling never notices a delete. An HTTP delete reaches only the process that handled it (`project-specific.md` §8.6).
 - The default encryption key ring ignores the host's `AddDataProtection()` settings (`encryption.md` §8.9).
 - Reload failures are silent: `AddDbConfig` gives the provider a null logger (`architecture.md` §2.3).
 

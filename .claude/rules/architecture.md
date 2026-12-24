@@ -36,12 +36,12 @@ does not change the polling clock.
 
 ## §2.4 — `IDbConfigReloadSignal`
 
-`IDbConfigReloadSignal.Trigger()` asks the provider to poll now instead of at the next tick.
+`IDbConfigReloadSignal.Trigger()` asks the provider to reload now instead of at the next tick.
 `PUT`, `DELETE` and `POST /reload` call it.
 
-**`Trigger()` is not a forced reload.** It runs the same watermark check as a timer tick, so it
-picks up upserts but NOT deletes: removing a row does not advance `MAX(ModifiedUtc)`. This
-includes HTTP `DELETE` (§8.6).
+**`Trigger()` is a forced reload.** Unlike a timer tick it skips the watermark check, because a
+delete never advances `MAX(ModifiedUtc)`. Do not add the check back. It reaches only the
+process that handled the call (§8.6).
 
 The concrete implementation is the provider itself, handed out by a DI factory that throws if
 the configuration source was never built. Resolve it in a request handler or background

@@ -200,9 +200,8 @@ returns up to `take` rows ordered most-recent-first. The HTTP endpoint
 `GET /{scope}/{environment}/audit/{**key}?take=N` defaults to 50 and rejects `take` above 500
 with 400. `GET /audit` (global query) defaults to 1000 and clamps to 1–10000.
 
-**Disable per-host (does not work through `AddDbConfig`):** `DbConfigOptions.EnableAuditLog`
-is documented as the opt-out, but `AddDbConfig` passes `enableAuditLog: true` to both stores,
-so audit rows are still written. Only a store constructed by hand honours `false`.
+**Disable per-host:** `DbConfigOptions.EnableAuditLog = false`. `AddDbConfig` passes the option to
+both stores it builds; keep it that way when adding a store registration.
 
 **Audit action semantics:** the `Action` field reflects the database state transition at the
 moment of `SaveChangesAsync`. Under concurrent inserts, the losing writer's audit row is
