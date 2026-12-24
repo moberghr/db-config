@@ -10,8 +10,8 @@ axes:
 
 # Coding Style (Project-Specific Overrides)
 
-> Full Moberg style guide: `.claude/references/coding-guidelines.md`.
-> This file lists project-specific overrides and the rules most commonly violated in Warp.
+> Full Moberg style guide: `.claude/references/dotnet/coding-guidelines.md` (read it before
+> writing a new C# file). Its MediatR/CQRS sections do not apply here.
 
 - **§3.1** `var` for all local variables. No explicit types.
 - **§3.2** Private fields: `_camelCase`. Public members: `PascalCase`. Interfaces: `IPascalCase`. Constants / static readonly: `PascalCase` (no underscore).
@@ -21,16 +21,17 @@ axes:
 - **§3.6** Split chained LINQ methods onto separate lines. Place `.` at the **start** of each line.
 
 ```csharp
-var activeJobs = await _context.Set<Job>()
-    .Where(x => x.CurrentState == State.Enqueued)
-    .Where(x => x.ScheduleTime <= now)
+var secrets = await context.ConfigEntries
+    .AsNoTracking()
+    .Where(x => x.Scope == scope)
+    .Where(x => x.IsSecret)
     .Select(x =>
-        new JobSummary
+        new EntryName
         {
-            Id = x.Id,
-            Type = x.Type,
+            Key = x.Key,
+            TenantId = x.TenantId,
         })
-    .ToListAsync();
+    .ToListAsync(ct);
 ```
 
 - **§3.7** Separate multiple `&&` conditions into multiple `.Where()` calls.
@@ -38,7 +39,7 @@ var activeJobs = await _context.Set<Job>()
 - **§3.9** Blank line before `return` statements. No double blank lines. Private methods last in file.
 - **§3.10** Avoid `else` — return early (guard clauses).
 - **§3.11** Use object initializers. Omit `()` in `new Type { ... }`.
-- **§3.12** No `this.` prefix. No XML doc comments on internal code. Comments only for non-obvious *why*, never *what*.
+- **§3.12** No `this.` prefix. Public API keeps its XML docs (the core packages generate documentation files); no XML doc comments on internal code. Comments only for non-obvious *why*, never *what*.
 - **§3.13** `using` directives outside namespace. `System.*` first, alphabetically sorted.
 - **§3.14** Use simple `using var x = ...;` over `using (var x = ...) { }`.
 - **§3.15** Prefer `??` over ternary null checks. Prefer ternary over `if/else` for simple assignments.

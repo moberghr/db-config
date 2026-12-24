@@ -15,8 +15,9 @@ per `.claude/tech-stack.map`), not in this directory.
 
 ## Build / test (local)
 
-The `BuildUI` MSBuild target runs `npm run build` in `ui/` during `dotnet build`, then the bundle is
-embedded as resources. For UI iteration, run the Vite dev server instead of rebuilding the package:
+The `BuildUI` MSBuild target runs `npm run build` in `ui/` during `dotnet build`, writing to
+`dist/` in this directory, which is then embedded. A single-framework build (`-f`) skips it and
+embeds a stale bundle. For UI lint run `npm run lint` in `ui/` (CI does not). For UI iteration, run the Vite dev server instead of rebuilding the package:
 
 ```bash
 cd ui && npm install && npm run dev
@@ -26,10 +27,10 @@ cd ui && npm install && npm run dev
 
 - **The React app never reaches the database** (root `AGENTS.md` §0.3) — all traffic goes through
   `DbConfig.Http`'s JSON endpoints.
-- The API prefix is injected at serve time via a `<meta name="db-config-api-prefix">` tag (`EmbeddedStaticFileMiddleware.cs:59`, read by `ui/src/api/client.ts:34`), so it is never
+- The API prefix is injected at serve time via a `<meta name="db-config-api-prefix">` tag (`EmbeddedStaticFileMiddleware`, read by `ui/src/api/client.ts`), so it is never
   hard-coded into the built bundle.
-- `MapDbConfigAdmin` (in `MapDbConfigAdminExtensions.cs`) sets the cookie `Path` to its own prefix so
-  one cookie covers UI and API.
+- `MapDbConfigAdmin` (in `MapDbConfigAdminExtensions.cs`) sets the cookie `Path` to its own prefix (unless
+  `CookiePath` is already set) so one cookie covers UI and API.
 
 ## Dependencies / boundaries
 
