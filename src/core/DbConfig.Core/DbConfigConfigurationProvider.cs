@@ -64,6 +64,21 @@ internal sealed class DbConfigConfigurationProvider : ConfigurationProvider, IDb
     /// </summary>
     internal IServiceProvider? HostServiceProvider { private get; set; }
 
+    /// <summary>
+    /// One reload at a time. Two at once could finish in the wrong order and leave the older rows
+    /// in place; for a delete no later poll would correct that.
+    /// </summary>
+    private readonly SemaphoreSlim _reloadGate = new(1, 1);
+
+    /// <summary>1 while a reload asked for through <see cref="Trigger"/> has not started.</summary>
+    private int _reloadRequested;
+
+    /// <summary>
+    /// A requested reload was started and did not finish, so the next one skips the watermark check.
+    /// Only used while holding <see cref="_reloadGate"/>.
+    /// </summary>
+    private bool _reloadOwed;
+
     private ITimer? _timer;
     private DateTimeOffset? _lastWatermark;
     private bool _disposed;
@@ -200,6 +215,8 @@ internal sealed class DbConfigConfigurationProvider : ConfigurationProvider, IDb
         // Synchronous first load — ASP.NET Core calls this during host construction.
         // We run the async fetch synchronously. If the store throws, surface a clear
         // InvalidOperationException so the host can report a helpful startup error.
+        // The host can call this again later (IConfigurationRoot.Reload), hence the gate.
+        _reloadGate.Wait(CancellationToken.None);
         try
         {
             LoadAsync(CancellationToken.None).GetAwaiter().GetResult();
@@ -210,6 +227,10 @@ internal sealed class DbConfigConfigurationProvider : ConfigurationProvider, IDb
                 "DbConfig failed to load configuration on startup. " +
                 "Verify that the store is reachable and correctly configured.",
                 ex);
+        }
+        finally
+        {
+            _reloadGate.Release();
         }
 
         // Start the polling timer after a successful first load.
@@ -227,14 +248,21 @@ internal sealed class DbConfigConfigurationProvider : ConfigurationProvider, IDb
             return;
         }
 
-        // Schedule an immediate reload off the calling thread. Forced: a delete never advances the
-        // watermark, so the check the timer makes would skip it.
-        _ = Task.Run(() => TryReload(force: true), _cts.Token);
+        // Schedule an immediate reload off the calling thread. The request skips the watermark check
+        // the timer makes: a delete never advances the watermark.
+        // A request that has not started yet covers this one too, so a burst queues one reload, not many.
+        if (Interlocked.Exchange(ref _reloadRequested, 1) == 1)
+        {
+            return;
+        }
+
+        _ = Task.Run(() => TryReload(Timeout.InfiniteTimeSpan), _cts.Token);
     }
 
-    private void OnTimerTick(object? state) => TryReload(force: false);
+    // A tick that finds a reload running leaves the work to the next tick instead of queueing up.
+    private void OnTimerTick(object? state) => TryReload(TimeSpan.Zero);
 
-    private void TryReload(bool force)
+    private void TryReload(TimeSpan maxWait)
     {
         if (_disposed)
         {
@@ -244,7 +272,7 @@ internal sealed class DbConfigConfigurationProvider : ConfigurationProvider, IDb
         // Exceptions MUST NOT propagate out of the timer callback — they crash the process.
         try
         {
-            ReloadAsync(force, _cts.Token).GetAwaiter().GetResult();
+            ReloadAsync(maxWait, _cts.Token).GetAwaiter().GetResult();
         }
         catch (OperationCanceledException)
         {
@@ -256,14 +284,34 @@ internal sealed class DbConfigConfigurationProvider : ConfigurationProvider, IDb
         }
     }
 
-    private async Task ReloadAsync(bool force, CancellationToken ct)
+    private async Task ReloadAsync(TimeSpan maxWait, CancellationToken ct)
     {
-        if (!force && !await HasWatermarkAdvancedAsync(ct))
+        if (!await _reloadGate.WaitAsync(maxWait, ct))
         {
             return;
         }
 
-        await LoadAsync(ct);
+        try
+        {
+            // Taken before the read, so a request that arrives during it gets a reload of its own.
+            if (Interlocked.Exchange(ref _reloadRequested, 0) == 1)
+            {
+                _reloadOwed = true;
+            }
+
+            if (!_reloadOwed && !await HasWatermarkAdvancedAsync(ct))
+            {
+                return;
+            }
+
+            await LoadAsync(ct);
+            _reloadOwed = false;
+        }
+        finally
+        {
+            _reloadGate.Release();
+        }
+
         OnReload();
     }
 

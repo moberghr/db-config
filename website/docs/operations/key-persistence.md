@@ -18,6 +18,10 @@ For any deployment where you use `IsSecret = true` and need values to survive a 
    `AddSingleton<IConfigEncryptor, DataProtectionConfigEncryptor>()`. Without this line DbConfig
    keeps using its own keys.
 
+If your instances run from different folders, also call `SetApplicationName` with the same name in
+each of them, right after `AddDataProtection()`. Data Protection otherwise separates apps by their
+content root path, and one instance cannot read what another encrypted.
+
 Switching an existing deployment to other keys makes the values it already encrypted unreadable.
 Note the secret values first and enter them again afterwards.
 

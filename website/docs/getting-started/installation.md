@@ -43,8 +43,9 @@ reference it directly if you are writing a custom `IConfigStore` implementation.
 ### Optional: persistent Data Protection keys
 
 By default the encryption keys stay on one machine and are lost with a container, and the
-encrypted values with them. If you use `IsSecret = true`, configure key persistence before your
-first deployment:
+encrypted values with them. If you use `IsSecret = true`, persist the keys and register
+`IConfigEncryptor` before your first deployment. Persisting them without that registration does not
+change how secrets are encrypted:
 
 ```bash
 dotnet add package Microsoft.AspNetCore.DataProtection.AzureStorage

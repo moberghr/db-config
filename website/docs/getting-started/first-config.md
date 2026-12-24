@@ -176,12 +176,13 @@ Changes propagate via two paths:
    all entries and fires `IChangeToken`.
 
 Both paths trigger the same `OnReload()` → `IChangeToken` → `IOptionsMonitor.OnChange`
-chain. There is no observable difference from the consumer's perspective.
+chain. They differ for a delete: the signal applies it at once, while polling does not notice it until
+another entry in the same scope and environment is written.
 
 :::note
 Direct SQL mutations (`INSERT`, `UPDATE`, `DELETE` against `DbConfig_Entries`) bypass the
 reload signal. The polling provider only sees them when a subsequent row's `ModifiedUtc`
-advances. Always mutate through the HTTP API or the UI editor.
+advances, or when you call `POST /reload`. Always mutate through the HTTP API or the UI editor.
 :::
 
 ## Next steps

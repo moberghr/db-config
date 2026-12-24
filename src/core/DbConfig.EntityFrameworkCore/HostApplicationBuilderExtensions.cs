@@ -115,7 +115,7 @@ public static class HostApplicationBuilderExtensions
         }
         else
         {
-            // No consumer registration — construct the default ephemeral encryptor and register
+            // No consumer registration — construct the default encryptor, with its own key ring, and register
             // it as a concrete singleton so both the polling side (direct) and the HTTP side (DI)
             // use the same key ring.
             var dpProvider = DataProtectionProvider.Create("DbConfig");
