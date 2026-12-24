@@ -31,7 +31,7 @@ axes:
 
 - **§4.4** Use `[TimedFact]`. It carries a 10 s default budget so deadlocks and hangs surface immediately; tests exercising genuinely slow behavior opt in explicitly with a larger budget. **NEVER raise the budget to fix a flake** — root-cause it.
 - **§4.5** Production code uses `TimeProvider` (`data-layer.md` §5.6) so tests advance time instead of sleeping. Avoid `Task.Delay` in tests.
-- **§4.6** Prefer deterministic reload triggers (`IDbConfigReloadSignal.Trigger()` after a write) over waiting out a real polling interval. `Trigger()` alone does not pick up a delete: write another entry afterwards (`project-specific.md` §8.6).
+- **§4.6** Prefer deterministic reload triggers (`IDbConfigReloadSignal.Trigger()` after a write) over waiting out a real polling interval. `Trigger()` always reloads, so it also covers a delete; a polling tick does not (`project-specific.md` §8.6).
 
 ## Test Construction
 
